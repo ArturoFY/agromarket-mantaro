@@ -1,0 +1,90 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: agromarket-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-agromarket_mantaro}
+      POSTGRES_USER: ${POSTGRES_USER:-agromarket}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CambiarEstaClaveEnVPS2026!}
+      TZ: America/Lima
+      PGTZ: America/Lima
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./infra/backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agromarket} -d ${POSTGRES_DB:-agromarket_mantaro}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: agromarket-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_NAME: AgroMarket Mantaro
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      TIMEZONE: America/Lima
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-agromarket}:${POSTGRES_PASSWORD:-CambiarEstaClaveEnVPS2026!}@postgres:5432/${POSTGRES_DB:-agromarket_mantaro}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-REEMPLAZAR_CON_SECRETO_HEX_64_CHARS_EN_VPS}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost}
+      AUTO_SEED_DEMO: ${AUTO_SEED_DEMO:-true}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: agromarket-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    networks:
+      - internal
+
+  # Perfil opcional TLS/HTTPS automático con Let's Encrypt para dominio en VPS:
+  # docker compose --profile tls up -d
+  caddy:
+    image: caddy:2-alpine
+    container_name: agromarket-caddy
+    profiles: ["tls"]
+    restart: unless-stopped
+    depends_on:
+      - frontend
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - internal
+
+volumes:
+  pg_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge
