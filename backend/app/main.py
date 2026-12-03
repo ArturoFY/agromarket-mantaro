@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import IntegrityError
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
@@ -17,6 +18,8 @@ async def lifespan(_app: FastAPI):
         db = SessionLocal()
         try:
             seed_database_if_empty(db)
+        except IntegrityError:
+            db.rollback()
         finally:
             db.close()
     yield
